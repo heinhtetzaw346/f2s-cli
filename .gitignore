@@ -1,0 +1,8 @@
+# Build artifacts
+/f2s
+/bin/
+*.test
+*.out
+
+# Agent workspace (logs, temp files, output)
+.agent-files/
