@@ -8,8 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,6 +47,10 @@ type Config struct {
 	// MetadataTimeout bounds waiting for magnet metadata. Zero uses
 	// DefaultMetadataTimeout.
 	MetadataTimeout time.Duration
+	// AllowPrivateURLs permits fetching .torrent URLs from loopback/private
+	// hosts. Set this for directly user-provided sources only; results from
+	// search indexers must stay restricted to public hosts.
+	AllowPrivateURLs bool
 }
 
 // File describes the torrent file selected for playback.
@@ -88,14 +95,7 @@ func Open(ctx context.Context, cfg Config, source string) (*Session, error) {
 		return nil, errors.New("torrent: DataDir is required")
 	}
 
-	clientCfg := gotorrent.NewDefaultClientConfig()
-	clientCfg.DataDir = cfg.DataDir
-	clientCfg.Seed = cfg.Seed
-	if cfg.ListenPort != 0 {
-		clientCfg.ListenPort = cfg.ListenPort
-	}
-
-	client, err := gotorrent.NewClient(clientCfg)
+	client, err := gotorrent.NewClient(buildClientConfig(cfg))
 	if err != nil {
 		return nil, fmt.Errorf("torrent: create client: %w", err)
 	}
@@ -107,7 +107,7 @@ func Open(ctx context.Context, cfg Config, source string) (*Session, error) {
 		}
 	}()
 
-	t, err := addSource(ctx, client, source)
+	t, err := addSource(ctx, client, source, cfg.AllowPrivateURLs)
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +144,26 @@ func Open(ctx context.Context, cfg Config, source string) (*Session, error) {
 	}, nil
 }
 
-func addSource(ctx context.Context, client *gotorrent.Client, source string) (*gotorrent.Torrent, error) {
+// buildClientConfig applies f2s defaults and security hardening to the
+// torrent client configuration.
+func buildClientConfig(cfg Config) *gotorrent.ClientConfig {
+	clientCfg := gotorrent.NewDefaultClientConfig()
+	clientCfg.DataDir = cfg.DataDir
+	clientCfg.Seed = cfg.Seed
+	if cfg.ListenPort != 0 {
+		clientCfg.ListenPort = cfg.ListenPort
+	}
+
+	// Do not silently open router ports, do not enable WebRTC/WebTorrent or
+	// arbitrary HTTP webseed downloads, and keep library logging quiet.
+	clientCfg.NoDefaultPortForwarding = true
+	clientCfg.DisableWebtorrent = true
+	clientCfg.DisableWebseeds = true
+	clientCfg.Slogger = slog.New(slog.NewTextHandler(io.Discard, nil))
+	return clientCfg
+}
+
+func addSource(ctx context.Context, client *gotorrent.Client, source string, allowPrivateURLs bool) (*gotorrent.Torrent, error) {
 	switch {
 	case strings.HasPrefix(source, "magnet:"):
 		t, err := client.AddMagnet(source)
@@ -154,7 +173,7 @@ func addSource(ctx context.Context, client *gotorrent.Client, source string) (*g
 		return t, nil
 
 	case strings.HasPrefix(source, "http://"), strings.HasPrefix(source, "https://"):
-		mi, err := fetchMetaInfo(ctx, source)
+		mi, err := fetchMetaInfo(ctx, source, allowPrivateURLs)
 		if err != nil {
 			return nil, err
 		}
@@ -184,28 +203,194 @@ func addMetaInfo(client *gotorrent.Client, mi *metainfo.MetaInfo, source string)
 	return t, nil
 }
 
-func fetchMetaInfo(ctx context.Context, url string) (*metainfo.MetaInfo, error) {
+func fetchMetaInfo(ctx context.Context, rawURL string, allowPrivate bool) (*metainfo.MetaInfo, error) {
+	u, err := validateTorrentURL(ctx, rawURL, allowPrivate)
+	if err != nil {
+		return nil, fmt.Errorf("torrent: disallowed URL %q: %w", redactURL(rawURL), err)
+	}
+	safeURL := u.Redacted()
+
 	reqCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, u.String(), nil)
 	if err != nil {
-		return nil, fmt.Errorf("torrent: build request for %q: %w", url, err)
+		return nil, fmt.Errorf("torrent: build request for %q: %w", safeURL, err)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := newFetchHTTPClient(allowPrivate).Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("torrent: fetch %q: %w", url, err)
+		return nil, fmt.Errorf("torrent: fetch %q: %w", safeURL, err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("torrent: fetch %q: unexpected status %s", url, resp.Status)
+		return nil, fmt.Errorf("torrent: fetch %q: unexpected status %s", safeURL, resp.Status)
 	}
 	mi, err := metainfo.Load(io.LimitReader(resp.Body, maxTorrentFileBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("torrent: parse %q: %w", url, err)
+		return nil, fmt.Errorf("torrent: parse %q: %w", safeURL, err)
 	}
 	return mi, nil
+}
+
+func redactURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "<invalid URL>"
+	}
+	return u.Redacted()
+}
+
+// validateTorrentURL rejects unsupported schemes, embedded credentials, and
+// (unless allowPrivate) hosts that resolve to non-public addresses.
+func validateTorrentURL(ctx context.Context, raw string, allowPrivate bool) (*url.URL, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("invalid URL: %w", err)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return nil, fmt.Errorf("unsupported URL scheme %q", u.Scheme)
+	}
+	if u.Hostname() == "" {
+		return nil, errors.New("URL has no host")
+	}
+	if u.User != nil {
+		return nil, errors.New("URL credentials are not allowed")
+	}
+	if !allowPrivate {
+		if err := checkPublicHost(ctx, u.Hostname()); err != nil {
+			return nil, err
+		}
+	}
+	return u, nil
+}
+
+func checkPublicHost(ctx context.Context, host string) error {
+	if ip := net.ParseIP(host); ip != nil {
+		if !isPublicIP(ip) {
+			return fmt.Errorf("address %s is not public", ip)
+		}
+		return nil
+	}
+
+	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if err != nil {
+		return fmt.Errorf("resolve host %q: %w", host, err)
+	}
+	if len(ips) == 0 {
+		return fmt.Errorf("host %q has no addresses", host)
+	}
+	for _, addr := range ips {
+		if !isPublicIP(addr.IP) {
+			return fmt.Errorf("host %q resolves to non-public address %s", host, addr.IP)
+		}
+	}
+	return nil
+}
+
+func isPublicIP(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() ||
+		ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.IsInterfaceLocalMulticast() || ip.IsMulticast() {
+		return false
+	}
+	if ip4 := ip.To4(); ip4 != nil {
+		if ip4[0] == 0 || ip4[0] == 127 || ip4[0] == 10 {
+			return false
+		}
+		if ip4[0] == 169 && ip4[1] == 254 {
+			return false
+		}
+		if ip4[0] == 172 && ip4[1] >= 16 && ip4[1] <= 31 {
+			return false
+		}
+		if ip4[0] == 192 && ip4[1] == 168 {
+			return false
+		}
+		if ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127 { // CGNAT
+			return false
+		}
+		if ip4[0] == 192 && ip4[1] == 0 && ip4[2] == 0 { // IETF assignments
+			return false
+		}
+		if ip4[0] == 198 && (ip4[1] == 18 || ip4[1] == 19) { // benchmarking
+			return false
+		}
+		if ip4[0] >= 224 { // multicast/reserved/broadcast
+			return false
+		}
+	}
+	return true
+}
+
+func newFetchHTTPClient(allowPrivate bool) *http.Client {
+	dialer := &net.Dialer{
+		Timeout:   10 * time.Second,
+		KeepAlive: 30 * time.Second,
+	}
+	dialContext := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if allowPrivate {
+			return dialer.DialContext(ctx, network, addr)
+		}
+
+		host, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, err
+		}
+		ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+		if err != nil {
+			return nil, fmt.Errorf("resolve host %q: %w", host, err)
+		}
+		if len(ips) == 0 {
+			return nil, fmt.Errorf("host %q has no addresses", host)
+		}
+		for _, ipAddr := range ips {
+			if !isPublicIP(ipAddr.IP) {
+				return nil, fmt.Errorf("blocked non-public address %s for %q", ipAddr.IP, host)
+			}
+		}
+
+		var lastErr error
+		for _, ipAddr := range ips {
+			conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ipAddr.IP.String(), port))
+			if err == nil {
+				return conn, nil
+			}
+			lastErr = err
+		}
+		return nil, lastErr
+	}
+
+	transport := &http.Transport{
+		// Do not honor environment proxies here: dial-time IP checks must not
+		// be bypassable via a proxy that can reach internal addresses.
+		Proxy:                 nil,
+		DialContext:           dialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          4,
+		IdleConnTimeout:       30 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 15 * time.Second,
+	}
+	return &http.Client{
+		Transport: transport,
+		Timeout:   30 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return errors.New("too many redirects")
+			}
+			if req.URL.Scheme != "http" && req.URL.Scheme != "https" {
+				return fmt.Errorf("redirect to unsupported scheme %q", req.URL.Scheme)
+			}
+			if req.URL.User != nil {
+				return errors.New("redirect URL credentials are not allowed")
+			}
+			return nil
+		},
+	}
 }
 
 var videoExts = map[string]bool{

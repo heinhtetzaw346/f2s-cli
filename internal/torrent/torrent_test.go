@@ -2,7 +2,12 @@ package torrent
 
 import (
 	"bytes"
+	"context"
 	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -53,6 +58,122 @@ func TestPickLargestVideoErrors(t *testing.T) {
 	}
 	if _, err := pickLargestVideo([]File{{Path: "readme.txt", Length: 10}}); err == nil {
 		t.Error("expected error when no video files exist")
+	}
+}
+
+func TestBuildClientConfig(t *testing.T) {
+	cfg := buildClientConfig(Config{
+		DataDir:    "/tmp/spool",
+		Seed:       true,
+		ListenPort: 12345,
+	})
+	if cfg.DataDir != "/tmp/spool" {
+		t.Errorf("DataDir = %q", cfg.DataDir)
+	}
+	if !cfg.Seed {
+		t.Error("Seed = false, want true")
+	}
+	if cfg.ListenPort != 12345 {
+		t.Errorf("ListenPort = %d, want 12345", cfg.ListenPort)
+	}
+	if !cfg.NoDefaultPortForwarding {
+		t.Error("NoDefaultPortForwarding = false, want true")
+	}
+	if !cfg.DisableWebtorrent {
+		t.Error("DisableWebtorrent = false, want true")
+	}
+	if !cfg.DisableWebseeds {
+		t.Error("DisableWebseeds = false, want true")
+	}
+	if cfg.Slogger == nil {
+		t.Error("Slogger is nil, want configured logger")
+	}
+}
+
+func TestIsPublicIP(t *testing.T) {
+	tests := []struct {
+		ip   string
+		want bool
+	}{
+		{"8.8.8.8", true},
+		{"1.1.1.1", true},
+		{"2606:4700:4700::1111", true},
+		{"127.0.0.1", false},
+		{"10.0.0.1", false},
+		{"172.16.0.1", false},
+		{"192.168.1.1", false},
+		{"169.254.169.254", false},
+		{"100.64.0.1", false},
+		{"0.0.0.0", false},
+		{"224.0.0.1", false},
+		{"255.255.255.255", false},
+		{"::1", false},
+		{"fe80::1", false},
+		{"fc00::1", false},
+	}
+	for _, tc := range tests {
+		ip := net.ParseIP(tc.ip)
+		if ip == nil {
+			t.Fatalf("bad test IP %q", tc.ip)
+		}
+		if got := isPublicIP(ip); got != tc.want {
+			t.Errorf("isPublicIP(%s) = %v, want %v", tc.ip, got, tc.want)
+		}
+	}
+	if isPublicIP(nil) {
+		t.Error("isPublicIP(nil) = true, want false")
+	}
+}
+
+func TestValidateTorrentURL(t *testing.T) {
+	ctx := context.Background()
+
+	if _, err := validateTorrentURL(ctx, "https://1.1.1.1/file.torrent", false); err != nil {
+		t.Errorf("public IP URL rejected: %v", err)
+	}
+	if _, err := validateTorrentURL(ctx, "http://127.0.0.1:8080/file.torrent", true); err != nil {
+		t.Errorf("private URL rejected with allowPrivate=true: %v", err)
+	}
+	for _, raw := range []string{
+		"ftp://1.1.1.1/file.torrent",
+		"file:///etc/passwd",
+		"https://user:pass@1.1.1.1/file.torrent",
+		"https:///file.torrent",
+	} {
+		if _, err := validateTorrentURL(ctx, raw, true); err == nil {
+			t.Errorf("validateTorrentURL(%q, true) succeeded, want error", raw)
+		}
+	}
+	if _, err := validateTorrentURL(ctx, "http://127.0.0.1:8080/file.torrent", false); err == nil {
+		t.Error("loopback URL accepted with allowPrivate=false")
+	}
+	if _, err := validateTorrentURL(ctx, "http://169.254.169.254/latest/meta-data/", false); err == nil {
+		t.Error("link-local URL accepted with allowPrivate=false")
+	}
+}
+
+func TestFetchMetaInfoRejectsPrivateURL(t *testing.T) {
+	hit := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hit = true
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	_, err := fetchMetaInfo(context.Background(), srv.URL+"/x.torrent", false)
+	if err == nil || !strings.Contains(err.Error(), "not public") {
+		t.Errorf("err = %v, want non-public rejection", err)
+	}
+	if hit {
+		t.Error("private server was contacted with allowPrivate=false")
+	}
+
+	_, err = fetchMetaInfo(context.Background(), srv.URL+"/x.torrent", true)
+	if err == nil || !strings.Contains(err.Error(), "404") {
+		t.Errorf("err = %v, want 404 from allowPrivate fetch", err)
+	}
+	if !hit {
+		t.Error("expected server to be contacted with allowPrivate=true")
 	}
 }
 
