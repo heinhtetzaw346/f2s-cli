@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,24 +44,27 @@ func LoadDefault() (Config, error) {
 	if err != nil {
 		return Default(), err
 	}
-	return LoadFile(path)
-}
-
-// LoadFile loads config from path. Format is one "key = value" per line;
-// blank lines and lines starting with # or ; are ignored.
-func LoadFile(path string) (Config, error) {
-	cfg := Default()
-
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- path is fixed under os.UserConfigDir()/f2s/config.
 	if errors.Is(err, os.ErrNotExist) {
-		return cfg, nil
+		return Default(), nil
 	}
 	if err != nil {
-		return cfg, fmt.Errorf("config: open %s: %w", path, err)
+		return Default(), fmt.Errorf("config: open %s: %w", path, err)
 	}
 	defer f.Close()
+	return parseConfig(f, path)
+}
 
-	scanner := bufio.NewScanner(f)
+// LoadReader loads config from r. Format is one "key = value" per line; blank
+// lines and lines starting with # or ; are ignored.
+func LoadReader(r io.Reader) (Config, error) {
+	return parseConfig(r, "input")
+}
+
+func parseConfig(r io.Reader, source string) (Config, error) {
+	cfg := Default()
+
+	scanner := bufio.NewScanner(r)
 	lineNo := 0
 	for scanner.Scan() {
 		lineNo++
@@ -71,7 +75,7 @@ func LoadFile(path string) (Config, error) {
 
 		key, value, ok := strings.Cut(line, "=")
 		if !ok {
-			return cfg, fmt.Errorf("config: %s:%d: expected key = value", path, lineNo)
+			return cfg, fmt.Errorf("config: %s:%d: expected key = value", source, lineNo)
 		}
 		key = strings.ToLower(strings.TrimSpace(key))
 		value = trimQuotes(strings.TrimSpace(value))
@@ -79,15 +83,15 @@ func LoadFile(path string) (Config, error) {
 		switch key {
 		case "source", "sources":
 			if value == "" {
-				return cfg, fmt.Errorf("config: %s:%d: %s needs a value", path, lineNo, key)
+				return cfg, fmt.Errorf("config: %s:%d: %s needs a value", source, lineNo, key)
 			}
 			cfg.Sources = value
 		default:
-			return cfg, fmt.Errorf("config: %s:%d: unknown key %q", path, lineNo, key)
+			return cfg, fmt.Errorf("config: %s:%d: unknown key %q", source, lineNo, key)
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return cfg, fmt.Errorf("config: read %s: %w", path, err)
+		return cfg, fmt.Errorf("config: read %s: %w", source, err)
 	}
 	return cfg, nil
 }

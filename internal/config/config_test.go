@@ -1,20 +1,12 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
-
-func writeConfig(t *testing.T, content string) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "config")
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
-	return path
-}
 
 func TestDefault(t *testing.T) {
 	cfg := Default()
@@ -23,39 +15,27 @@ func TestDefault(t *testing.T) {
 	}
 }
 
-func TestLoadFileSource(t *testing.T) {
-	path := writeConfig(t, "# f2s config\n\nsource = nyaa, piratebay, yts\n")
-	cfg, err := LoadFile(path)
+func TestLoadReaderSource(t *testing.T) {
+	cfg, err := LoadReader(strings.NewReader("# f2s config\n\nsource = nyaa, piratebay, yts\n"))
 	if err != nil {
-		t.Fatalf("LoadFile: %v", err)
+		t.Fatalf("LoadReader: %v", err)
 	}
 	if cfg.Sources != "nyaa, piratebay, yts" {
 		t.Errorf("Sources = %q", cfg.Sources)
 	}
 }
 
-func TestLoadFileAliasAndQuotes(t *testing.T) {
-	path := writeConfig(t, "sources = \"yts, piratebay\"\n")
-	cfg, err := LoadFile(path)
+func TestLoadReaderAliasAndQuotes(t *testing.T) {
+	cfg, err := LoadReader(strings.NewReader("sources = \"yts, piratebay\"\n"))
 	if err != nil {
-		t.Fatalf("LoadFile: %v", err)
+		t.Fatalf("LoadReader: %v", err)
 	}
 	if cfg.Sources != "yts, piratebay" {
 		t.Errorf("Sources = %q", cfg.Sources)
 	}
 }
 
-func TestLoadFileMissingUsesDefault(t *testing.T) {
-	cfg, err := LoadFile(filepath.Join(t.TempDir(), "does-not-exist"))
-	if err != nil {
-		t.Fatalf("LoadFile missing: %v", err)
-	}
-	if cfg.Sources != "nyaa" {
-		t.Errorf("Sources = %q, want nyaa", cfg.Sources)
-	}
-}
-
-func TestLoadFileErrors(t *testing.T) {
+func TestLoadReaderErrors(t *testing.T) {
 	tests := []struct {
 		name    string
 		content string
@@ -67,8 +47,7 @@ func TestLoadFileErrors(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			path := writeConfig(t, tc.content)
-			_, err := LoadFile(path)
+			_, err := LoadReader(strings.NewReader(tc.content))
 			if err == nil || !strings.Contains(err.Error(), tc.wantSub) {
 				t.Errorf("err = %v, want substring %q", err, tc.wantSub)
 			}
@@ -79,11 +58,13 @@ func TestLoadFileErrors(t *testing.T) {
 	}
 }
 
-func TestLoadFileReadError(t *testing.T) {
-	// A directory can be opened but not scanned as a config file.
-	_, err := LoadFile(t.TempDir())
-	if err == nil {
-		t.Error("expected error when path is a directory")
+type failingReader struct{}
+
+func (failingReader) Read([]byte) (int, error) { return 0, errors.New("boom") }
+
+func TestLoadReaderReadError(t *testing.T) {
+	if _, err := LoadReader(failingReader{}); err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Errorf("err = %v, want read error", err)
 	}
 }
 
@@ -126,6 +107,21 @@ func TestLoadDefault(t *testing.T) {
 	}
 	if cfg.Sources != "piratebay" {
 		t.Errorf("Sources = %q, want piratebay", cfg.Sources)
+	}
+}
+
+func TestLoadDefaultParseError(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	if err := os.MkdirAll(filepath.Join(xdg, "f2s"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(xdg, "f2s", "config")
+	if err := os.WriteFile(path, []byte("bad line\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadDefault(); err == nil || !strings.Contains(err.Error(), path) {
+		t.Errorf("err = %v, want parse error with path %q", err, path)
 	}
 }
 
