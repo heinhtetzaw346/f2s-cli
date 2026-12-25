@@ -32,6 +32,12 @@ func (p Picker) Pick(ctx context.Context, items []string) (int, error) {
 		return -1, errors.New("no items to pick")
 	}
 
+	safeItems := make([]string, len(items))
+	for i, item := range items {
+		safeItems[i] = SanitizeText(item)
+	}
+	items = safeItems
+
 	lookPath := p.LookPath
 	if lookPath == nil {
 		lookPath = exec.LookPath
@@ -85,28 +91,30 @@ func (p Picker) pickNumbered(ctx context.Context, items []string) (int, error) {
 		fmt.Fprintf(out, "%3d) %s\n", i+1, item)
 	}
 
-	reader := bufio.NewReader(in)
+	scanner := bufio.NewScanner(in)
+	scanner.Buffer(make([]byte, 0, maxInputLineBytes), maxInputLineBytes)
 	for {
 		if err := ctx.Err(); err != nil {
 			return -1, err
 		}
 		fmt.Fprintf(out, "Select [1-%d]: ", len(items))
 
-		line, err := reader.ReadString('\n')
-		if err != nil && line == "" {
-			if errors.Is(err, io.EOF) {
-				return -1, ErrSelectionCanceled
+		if !scanner.Scan() {
+			if err := scanner.Err(); err != nil {
+				return -1, err
 			}
-			return -1, err
+			return -1, ErrSelectionCanceled
 		}
 
-		n, convErr := strconv.Atoi(strings.TrimSpace(line))
+		n, convErr := strconv.Atoi(strings.TrimSpace(scanner.Text()))
 		if convErr == nil && n >= 1 && n <= len(items) {
 			return n - 1, nil
 		}
 		fmt.Fprintln(out, "invalid selection")
 	}
 }
+
+const maxInputLineBytes = 64 * 1024
 
 // PromptLine prints prompt to out, reads one line from in, and returns it
 // trimmed. An empty line or EOF is an error.
@@ -119,14 +127,15 @@ func PromptLine(in io.Reader, out io.Writer, prompt string) (string, error) {
 	}
 
 	fmt.Fprint(out, prompt)
-	line, err := bufio.NewReader(in).ReadString('\n')
-	if err != nil && line == "" {
-		if errors.Is(err, io.EOF) {
-			return "", errors.New("no input")
+	scanner := bufio.NewScanner(in)
+	scanner.Buffer(make([]byte, 0, maxInputLineBytes), maxInputLineBytes)
+	if !scanner.Scan() {
+		if err := scanner.Err(); err != nil {
+			return "", err
 		}
-		return "", err
+		return "", errors.New("no input")
 	}
-	line = strings.TrimSpace(line)
+	line := strings.TrimSpace(scanner.Text())
 	if line == "" {
 		return "", errors.New("empty input")
 	}

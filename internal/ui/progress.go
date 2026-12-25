@@ -78,9 +78,9 @@ func (p *Progress) Stop() {
 
 // FormatStatus renders one status line from a torrent snapshot.
 func FormatStatus(st torrent.Stats) string {
-	label := st.File
+	label := SanitizeText(st.File)
 	if label == "" {
-		label = st.Name
+		label = SanitizeText(st.Name)
 	}
 	if label == "" {
 		label = "stream"
@@ -108,9 +108,9 @@ func FormatBytes(n int64) string {
 	if n < 1024 {
 		return fmt.Sprintf("%d B", n)
 	}
-	units := []string{"KiB", "MiB", "GiB", "TiB"}
+	units := [...]string{"B", "KiB", "MiB", "GiB", "TiB"}
 	f := float64(n)
-	i := -1
+	i := 0
 	for f >= 1024 && i < len(units)-1 {
 		f /= 1024
 		i++
