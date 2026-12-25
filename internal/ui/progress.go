@@ -100,6 +100,9 @@ func FormatStatus(st torrent.Stats) string {
 	if st.BufferedAhead > 0 {
 		fmt.Fprintf(&b, "  buf %s", FormatBytes(st.BufferedAhead))
 	}
+	if st.NoUpload {
+		b.WriteString("  no-upload")
+	}
 	return b.String()
 }
 

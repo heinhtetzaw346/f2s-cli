@@ -239,6 +239,10 @@ func playSource(ctx context.Context, opts cli.Options, stderr io.Writer, source 
 	defer sess.Close()
 
 	file := sess.File()
+	modeSuffix := ""
+	if opts.NoUpload {
+		modeSuffix = " [no-upload]"
+	}
 
 	if opts.DownloadOnly {
 		progress := ui.StartProgress(ctx, stderr, 0, sess.Stats)
@@ -247,14 +251,14 @@ func playSource(ctx context.Context, opts cli.Options, stderr io.Writer, source 
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(stderr, "f2s: downloaded %s\n", ui.SanitizeText(file.Path))
+		fmt.Fprintf(stderr, "f2s: downloaded %s%s\n", ui.SanitizeText(file.Path), modeSuffix)
 		if opts.Seed {
 			return seed(ctx, stderr, sess)
 		}
 		return nil
 	}
 
-	fmt.Fprintf(stderr, "f2s: streaming %s (%s)\n", ui.SanitizeText(file.Path), ui.FormatBytes(file.Length))
+	fmt.Fprintf(stderr, "f2s: streaming %s (%s)%s\n", ui.SanitizeText(file.Path), ui.FormatBytes(file.Length), modeSuffix)
 
 	srv, err := httpstream.Start(ctx, httpstream.Config{
 		Name:  filepath.Base(file.Path),

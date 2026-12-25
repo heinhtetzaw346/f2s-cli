@@ -74,14 +74,16 @@ type Stats struct {
 	TotalPeers       int     `json:"total_peers"`
 	ConnectedSeeders int     `json:"connected_seeders"`
 	BufferedAhead    int64   `json:"buffered_ahead"`
+	NoUpload         bool    `json:"no_upload"`
 }
 
 // Session is a resolved torrent with one selected, prioritized file.
 type Session struct {
-	client  *gotorrent.Client
-	torrent *gotorrent.Torrent
-	file    *gotorrent.File
-	info    File
+	client   *gotorrent.Client
+	torrent  *gotorrent.Torrent
+	file     *gotorrent.File
+	info     File
+	noUpload bool
 
 	playhead atomic.Int64
 
@@ -139,10 +141,11 @@ func Open(ctx context.Context, cfg Config, source string) (*Session, error) {
 
 	ok = true
 	return &Session{
-		client:  client,
-		torrent: t,
-		file:    tf,
-		info:    info,
+		client:   client,
+		torrent:  t,
+		file:     tf,
+		info:     info,
+		noUpload: cfg.NoUpload,
 	}, nil
 }
 
@@ -546,6 +549,7 @@ func (s *Session) Stats() Stats {
 		TotalPeers:       ts.TotalPeers,
 		ConnectedSeeders: ts.ConnectedSeeders,
 		BufferedAhead:    buffered,
+		NoUpload:         s.noUpload,
 	}
 }
 

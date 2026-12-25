@@ -51,6 +51,16 @@ func TestFormatStatusSanitizesFileName(t *testing.T) {
 	}
 }
 
+func TestFormatStatusShowsNoUpload(t *testing.T) {
+	got := FormatStatus(torrent.Stats{File: "clip.mp4", NoUpload: true})
+	if !strings.Contains(got, "no-upload") {
+		t.Errorf("FormatStatus output = %q, want no-upload marker", got)
+	}
+	if strings.Contains(FormatStatus(torrent.Stats{File: "clip.mp4"}), "no-upload") {
+		t.Error("no-upload marker shown when NoUpload is false")
+	}
+}
+
 func TestPickerSanitizesItems(t *testing.T) {
 	var out bytes.Buffer
 	p := Picker{
