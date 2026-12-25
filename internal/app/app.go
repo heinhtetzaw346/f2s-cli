@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"f2s-cli/internal/cli"
+	"f2s-cli/internal/config"
 	"f2s-cli/internal/httpstream"
 	"f2s-cli/internal/player"
 	"f2s-cli/internal/scraper"
@@ -45,6 +46,17 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, version s
 		fmt.Fprintf(stdout, "f2s %s\n", version)
 		return ExitOK
 	}
+	if opts.ListSources {
+		for _, name := range scraper.Names() {
+			fmt.Fprintln(stdout, name)
+		}
+		return ExitOK
+	}
+
+	if err := applyConfig(&opts); err != nil {
+		fmt.Fprintf(stderr, "f2s: %v\n", err)
+		return ExitError
+	}
 
 	if err := dispatch(ctx, opts, stdout, stderr); err != nil {
 		if errors.Is(err, context.Canceled) {
@@ -54,6 +66,22 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, version s
 		return ExitError
 	}
 	return ExitOK
+}
+
+// applyConfig fills unset options from the user config, then built-in
+// defaults. Precedence: CLI flags > config file > defaults.
+func applyConfig(opts *cli.Options) error {
+	cfg, err := config.LoadDefault()
+	if err != nil {
+		return err
+	}
+	if opts.Sources == "" {
+		opts.Sources = cfg.Sources
+	}
+	if opts.Sources == "" {
+		opts.Sources = config.DefaultSources
+	}
+	return nil
 }
 
 // dispatch routes parsed options to the matching flow.
@@ -83,11 +111,23 @@ func runInteractive(ctx context.Context, opts cli.Options, stdout, stderr io.Wri
 }
 
 func searchAndPlay(ctx context.Context, opts cli.Options, stdout, stderr io.Writer, query string) error {
-	entries, err := scraper.NewNyaa().Search(ctx, query)
+	sources, err := scraper.Resolve(opts.Sources)
 	if err != nil {
 		return err
 	}
+	fmt.Fprintf(stderr, "f2s: searching %s...\n", sourceList(sources))
+
+	entries, sourceErrs := scraper.SearchAll(ctx, sources, query)
+	for _, e := range sourceErrs {
+		fmt.Fprintf(stderr, "f2s: warning: %v\n", e)
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if len(entries) == 0 {
+		if len(sourceErrs) > 0 {
+			return errors.Join(sourceErrs...)
+		}
 		return fmt.Errorf("no results for %q", query)
 	}
 
@@ -115,9 +155,11 @@ func searchAndPlay(ctx context.Context, opts cli.Options, stdout, stderr io.Writ
 	}
 
 	selected := entries[idx]
-	source := selected.Magnet
+	// Prefer the .torrent URL when available: metadata resolves instantly over
+	// HTTP instead of waiting on DHT, and tracker lists come with the file.
+	source := selected.TorrentURL
 	if source == "" {
-		source = selected.TorrentURL
+		source = selected.Magnet
 	}
 	if source == "" {
 		return fmt.Errorf("result %q has no magnet link or torrent URL", selected.Title)
@@ -125,6 +167,14 @@ func searchAndPlay(ctx context.Context, opts cli.Options, stdout, stderr io.Writ
 
 	fmt.Fprintf(stderr, "f2s: selected %s\n", selected.Title)
 	return playSource(ctx, opts, stderr, source)
+}
+
+func sourceList(sources []scraper.Source) string {
+	names := make([]string, len(sources))
+	for i, src := range sources {
+		names[i] = src.Name()
+	}
+	return strings.Join(names, ", ")
 }
 
 func formatEntry(e scraper.Entry) string {
@@ -146,7 +196,11 @@ func formatEntry(e scraper.Entry) string {
 	if e.Trusted {
 		tags = append(tags, "trusted")
 	}
-	return fmt.Sprintf("%s  [%s]", e.Title, strings.Join(tags, " | "))
+	label := fmt.Sprintf("%s  [%s]", e.Title, strings.Join(tags, " | "))
+	if e.Source != "" {
+		label = "[" + e.Source + "] " + label
+	}
+	return label
 }
 
 func playSource(ctx context.Context, opts cli.Options, stderr io.Writer, source string) error {
@@ -164,6 +218,7 @@ func playSource(ctx context.Context, opts cli.Options, stderr io.Writer, source 
 		_ = os.RemoveAll(spoolDir)
 	}()
 
+	fmt.Fprintln(stderr, "f2s: resolving torrent metadata...")
 	sess, err := torrent.Open(ctx, torrent.Config{
 		DataDir: spoolDir,
 		Seed:    opts.Seed,
