@@ -150,7 +150,7 @@ func (y *YTS) Search(ctx context.Context, query string) ([]Entry, error) {
 
 		for _, t := range movie.Torrents {
 			hash := strings.TrimSpace(t.Hash)
-			if hash == "" || strings.Trim(hash, "0") == "" {
+			if hash == "" || strings.Trim(hash, "0") == "" || !isValidInfoHash(hash) {
 				continue
 			}
 			quality := strings.ToLower(strings.TrimSpace(t.Quality))

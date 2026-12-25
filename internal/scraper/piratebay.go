@@ -113,7 +113,7 @@ func (p *PirateBay) Search(ctx context.Context, query string) ([]Entry, error) {
 			continue
 		}
 		infoHash := strings.TrimSpace(it.InfoHash)
-		if infoHash == "" || strings.Trim(infoHash, "0") == "" {
+		if infoHash == "" || strings.Trim(infoHash, "0") == "" || !isValidInfoHash(infoHash) {
 			continue
 		}
 
@@ -143,9 +143,9 @@ func humanSize(n int64) string {
 	if n < 1024 {
 		return fmt.Sprintf("%d B", n)
 	}
-	units := []string{"KiB", "MiB", "GiB", "TiB"}
+	units := [...]string{"B", "KiB", "MiB", "GiB", "TiB"}
 	f := float64(n)
-	i := -1
+	i := 0
 	for f >= 1024 && i < len(units)-1 {
 		f /= 1024
 		i++

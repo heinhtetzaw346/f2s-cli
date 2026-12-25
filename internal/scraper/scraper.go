@@ -3,6 +3,8 @@
 package scraper
 
 import (
+	"encoding/base32"
+	"encoding/hex"
 	"regexp"
 	"sort"
 	"strconv"
@@ -44,6 +46,21 @@ var (
 	episodeBracketRe = regexp.MustCompile(`\s-\s(\d{1,4})(?:v\d)?(?:\s|\[|\(|$)`)
 	episodeWordRe    = regexp.MustCompile(`(?i)\b(?:episode|ep)\.?\s*(\d{1,4})\b`)
 )
+
+// isValidInfoHash accepts BitTorrent v1 hex hashes (40 chars), v2 hex hashes
+// (64 chars), and v1 base32 hashes (32 chars).
+func isValidInfoHash(hash string) bool {
+	switch len(hash) {
+	case 40, 64:
+		_, err := hex.DecodeString(hash)
+		return err == nil
+	case 32:
+		_, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(strings.ToUpper(hash))
+		return err == nil
+	default:
+		return false
+	}
+}
 
 // NormalizeQuality lowercases a quality hint and adds the trailing "p" when
 // the user passed just a number (for example "1080" -> "1080p").

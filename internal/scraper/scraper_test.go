@@ -178,3 +178,45 @@ func TestNyaaSearchEmptyQuery(t *testing.T) {
 		t.Error("expected error for empty query")
 	}
 }
+
+func TestIsValidInfoHash(t *testing.T) {
+	tests := []struct {
+		hash string
+		want bool
+	}{
+		{strings.Repeat("a", 40), true},
+		{strings.Repeat("A", 40), true},
+		{strings.Repeat("a", 64), true},
+		{strings.Repeat("A", 32), true},
+		{strings.Repeat("g", 40), false},
+		{"abc", false},
+		{"", false},
+	}
+	for _, tc := range tests {
+		if got := isValidInfoHash(tc.hash); got != tc.want {
+			t.Errorf("isValidInfoHash(%q) = %v, want %v", tc.hash, got, tc.want)
+		}
+	}
+	if got := magnetFor("not-a-hash", "title"); got != "" {
+		t.Errorf("magnetFor invalid hash = %q, want empty", got)
+	}
+}
+
+func TestParseRSSDropsInvalidInfoHash(t *testing.T) {
+	rss := `<rss xmlns:nyaa="https://nyaa.si/xmlns/nyaa"><channel><item>
+		<title>[Group] Show - 01 [1080p]</title>
+		<link>https://nyaa.si/download/1.torrent</link>
+		<nyaa:infoHash>bad-hash</nyaa:infoHash>
+		<nyaa:seeders>5</nyaa:seeders>
+	</item></channel></rss>`
+	entries, err := ParseRSS(strings.NewReader(rss))
+	if err != nil {
+		t.Fatalf("ParseRSS: %v", err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("len(entries) = %d, want 1", len(entries))
+	}
+	if entries[0].InfoHash != "" || entries[0].Magnet != "" {
+		t.Errorf("invalid hash retained: InfoHash=%q Magnet=%q", entries[0].InfoHash, entries[0].Magnet)
+	}
+}

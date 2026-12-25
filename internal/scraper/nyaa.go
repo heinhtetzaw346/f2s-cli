@@ -123,6 +123,9 @@ func ParseRSS(r io.Reader) ([]Entry, error) {
 	for _, it := range feed.Channel.Items {
 		title := strings.TrimSpace(it.Title)
 		infoHash := strings.TrimSpace(it.InfoHash)
+		if !isValidInfoHash(infoHash) {
+			infoHash = ""
+		}
 		e := Entry{
 			Title:      title,
 			Magnet:     magnetFor(infoHash, title),
@@ -145,7 +148,7 @@ func ParseRSS(r io.Reader) ([]Entry, error) {
 }
 
 func magnetFor(infoHash, title string) string {
-	if infoHash == "" {
+	if infoHash == "" || !isValidInfoHash(infoHash) {
 		return ""
 	}
 	m := "magnet:?xt=urn:btih:" + infoHash
