@@ -17,6 +17,9 @@ func TestParseDefaults(t *testing.T) {
 	if opts.Player != PlayerMPV {
 		t.Errorf("Player = %q, want %q", opts.Player, PlayerMPV)
 	}
+	if opts.Sources != "" {
+		t.Errorf("Sources = %q, want empty (resolved from config/default later)", opts.Sources)
+	}
 }
 
 func TestParseDirect(t *testing.T) {
@@ -34,6 +37,7 @@ func TestParseAllFlags(t *testing.T) {
 	opts, err := Parse([]string{
 		"-d", "--keep", "--seed", "--vlc",
 		"-q", "1080p", "-s", "2", "-e=7",
+		"--source", "nyaa,piratebay",
 		"--resolver", "https://example.com/resolve",
 		"magnet:?xt=urn:btih:0123456789abcdef",
 	})
@@ -51,6 +55,7 @@ func TestParseAllFlags(t *testing.T) {
 		Episode:      7,
 		Keep:         true,
 		Seed:         true,
+		Sources:      "nyaa,piratebay",
 		Resolver:     "https://example.com/resolve",
 	}
 	if !reflect.DeepEqual(opts, want) {
@@ -131,6 +136,16 @@ func TestParseHelpAndVersion(t *testing.T) {
 	}
 }
 
+func TestParseListSources(t *testing.T) {
+	opts, err := Parse([]string{"--list-sources", "ignored"})
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if !opts.ListSources {
+		t.Error("ListSources = false, want true")
+	}
+}
+
 func TestParseErrors(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -140,6 +155,8 @@ func TestParseErrors(t *testing.T) {
 		{"unknown flag", []string{"--bogus"}, "unknown flag"},
 		{"missing value", []string{"-q"}, "needs a value"},
 		{"missing value long", []string{"--season"}, "needs a value"},
+		{"missing source", []string{"--source"}, "needs a value"},
+		{"empty source", []string{"--source="}, "non-empty value"},
 		{"bad season", []string{"-s", "0"}, "positive integer"},
 		{"bad episode", []string{"-e", "abc"}, "positive integer"},
 		{"search no query", []string{"search"}, "needs a query"},
