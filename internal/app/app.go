@@ -8,8 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 
 	"f2s-cli/internal/cli"
+	"f2s-cli/internal/httpstream"
+	"f2s-cli/internal/player"
+	"f2s-cli/internal/torrent"
 )
 
 // Exit codes.
@@ -39,6 +44,9 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, version s
 	}
 
 	if err := dispatch(ctx, opts, stdout, stderr); err != nil {
+		if errors.Is(err, context.Canceled) {
+			return ExitOK
+		}
 		fmt.Fprintf(stderr, "f2s: %v\n", err)
 		return ExitError
 	}
@@ -49,7 +57,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, version s
 func dispatch(ctx context.Context, opts cli.Options, stdout, stderr io.Writer) error {
 	switch opts.Mode {
 	case cli.ModeDirect:
-		return notImplemented("direct playback", "stage 1")
+		return runDirect(ctx, opts, stderr)
 	case cli.ModeSearch:
 		return notImplemented("search", "stage 3")
 	case cli.ModeInteractive:
@@ -57,6 +65,52 @@ func dispatch(ctx context.Context, opts cli.Options, stdout, stderr io.Writer) e
 	default:
 		return fmt.Errorf("unhandled mode %d", opts.Mode)
 	}
+}
+
+func runDirect(ctx context.Context, opts cli.Options, stderr io.Writer) error {
+	if opts.Resolver != "" {
+		return notImplemented("--resolver", "stage 4")
+	}
+
+	switch {
+	case opts.DownloadOnly:
+		return notImplemented("download-only mode", "stage 2")
+	case opts.Keep:
+		return notImplemented("--keep", "stage 2")
+	case opts.Seed:
+		return notImplemented("--seed", "stage 2")
+	case opts.Player != cli.PlayerMPV:
+		return notImplemented("vlc/--player", "stage 2")
+	}
+
+	spoolDir, err := os.MkdirTemp("", "f2s-")
+	if err != nil {
+		return fmt.Errorf("create spool dir: %w", err)
+	}
+	defer os.RemoveAll(spoolDir)
+
+	sess, err := torrent.Open(ctx, torrent.Config{DataDir: spoolDir}, opts.Source)
+	if err != nil {
+		return err
+	}
+	defer sess.Close()
+
+	file := sess.File()
+	fmt.Fprintf(stderr, "f2s: streaming %s (%d bytes)\n", file.Path, file.Length)
+
+	srv, err := httpstream.Start(ctx, httpstream.Config{
+		Name: filepath.Base(file.Path),
+		Open: sess.OpenReader,
+	})
+	if err != nil {
+		return err
+	}
+	defer srv.Close()
+
+	return player.Run(ctx, player.Options{
+		Player: opts.Player,
+		URL:    srv.URL,
+	})
 }
 
 func notImplemented(feature, stage string) error {

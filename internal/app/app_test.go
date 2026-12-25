@@ -55,7 +55,11 @@ func TestRunUsageError(t *testing.T) {
 
 func TestRunUnimplementedModes(t *testing.T) {
 	for _, args := range [][]string{
-		{"magnet:x"},
+		{"-d", "magnet:x"},
+		{"--vlc", "magnet:x"},
+		{"--keep", "magnet:x"},
+		{"--seed", "magnet:x"},
+		{"--resolver", "https://example.com/resolve", "magnet:x"},
 		{"search", "title"},
 		{},
 	} {
