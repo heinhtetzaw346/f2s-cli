@@ -35,7 +35,7 @@ func TestParseDirect(t *testing.T) {
 
 func TestParseAllFlags(t *testing.T) {
 	opts, err := Parse([]string{
-		"-d", "--keep", "--seed", "--vlc",
+		"-d", "--keep", "--seed", "--no-upload", "--vlc",
 		"-q", "1080p", "-s", "2", "-e=7",
 		"--source", "nyaa,piratebay",
 		"--resolver", "https://example.com/resolve",
@@ -55,6 +55,8 @@ func TestParseAllFlags(t *testing.T) {
 		Episode:      7,
 		Keep:         true,
 		Seed:         true,
+		NoUpload:     true,
+		NoUploadSet:  true,
 		Sources:      "nyaa,piratebay",
 		Resolver:     "https://example.com/resolve",
 	}
@@ -133,6 +135,19 @@ func TestParseHelpAndVersion(t *testing.T) {
 				t.Errorf("expected Help or Version to be set: %+v", opts)
 			}
 		})
+	}
+}
+
+func TestParseNoUploadExplicitFalse(t *testing.T) {
+	opts, err := Parse([]string{"--no-upload=false"})
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if opts.NoUpload {
+		t.Error("NoUpload = true, want false")
+	}
+	if !opts.NoUploadSet {
+		t.Error("NoUploadSet = false, want true")
 	}
 }
 

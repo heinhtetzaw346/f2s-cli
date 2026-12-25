@@ -37,6 +37,8 @@ type Options struct {
 	Episode      int // 0 means unset
 	Keep         bool
 	Seed         bool
+	NoUpload     bool
+	NoUploadSet  bool // true when --no-upload was passed explicitly
 	Sources      string
 	ListSources  bool
 	Resolver     string
@@ -124,6 +126,13 @@ func Parse(args []string) (Options, error) {
 				return opts, err
 			}
 			opts.Seed = v
+		case "--no-upload":
+			v, err := boolValue()
+			if err != nil {
+				return opts, err
+			}
+			opts.NoUpload = v
+			opts.NoUploadSet = true
 		case "--vlc":
 			v, err := boolValue()
 			if err != nil {
