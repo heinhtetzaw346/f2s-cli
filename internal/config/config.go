@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -20,6 +21,8 @@ const DefaultSources = "nyaa"
 type Config struct {
 	// Sources is a comma-separated list of scraper source names.
 	Sources string
+	// NoUpload disables uploading chunks to peers.
+	NoUpload bool
 }
 
 // Default returns the built-in defaults.
@@ -86,6 +89,15 @@ func parseConfig(r io.Reader, source string) (Config, error) {
 				return cfg, fmt.Errorf("config: %s:%d: %s needs a value", source, lineNo, key)
 			}
 			cfg.Sources = value
+		case "no_upload":
+			if value == "" {
+				return cfg, fmt.Errorf("config: %s:%d: %s needs a value", source, lineNo, key)
+			}
+			b, err := strconv.ParseBool(value)
+			if err != nil {
+				return cfg, fmt.Errorf("config: %s:%d: invalid value %q for %s: want true or false", source, lineNo, value, key)
+			}
+			cfg.NoUpload = b
 		default:
 			return cfg, fmt.Errorf("config: %s:%d: unknown key %q", source, lineNo, key)
 		}

@@ -25,6 +25,23 @@ func TestLoadReaderSource(t *testing.T) {
 	}
 }
 
+func TestLoadReaderNoUpload(t *testing.T) {
+	cfg, err := LoadReader(strings.NewReader("source = nyaa\nno_upload = true\n"))
+	if err != nil {
+		t.Fatalf("LoadReader: %v", err)
+	}
+	if !cfg.NoUpload {
+		t.Error("NoUpload = false, want true")
+	}
+	cfg, err = LoadReader(strings.NewReader("no_upload = false\n"))
+	if err != nil {
+		t.Fatalf("LoadReader: %v", err)
+	}
+	if cfg.NoUpload {
+		t.Error("NoUpload = true, want false")
+	}
+}
+
 func TestLoadReaderAliasAndQuotes(t *testing.T) {
 	cfg, err := LoadReader(strings.NewReader("sources = \"yts, piratebay\"\n"))
 	if err != nil {
@@ -44,6 +61,8 @@ func TestLoadReaderErrors(t *testing.T) {
 		{"missing equals", "source nyaa\n", "expected key = value"},
 		{"unknown key", "player = mpv\n", "unknown key"},
 		{"empty source", "source =\n", "needs a value"},
+		{"empty no_upload", "no_upload =\n", "needs a value"},
+		{"invalid no_upload", "no_upload = maybe\n", "invalid value"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
