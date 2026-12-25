@@ -94,6 +94,13 @@ func TestBuildClientConfig(t *testing.T) {
 	}
 }
 
+func TestBuildClientConfigDefaultsToEphemeralPort(t *testing.T) {
+	cfg := buildClientConfig(Config{DataDir: "/tmp/spool"})
+	if cfg.ListenPort != 0 {
+		t.Errorf("ListenPort = %d, want 0 (ephemeral)", cfg.ListenPort)
+	}
+}
+
 func TestIsPublicIP(t *testing.T) {
 	tests := []struct {
 		ip   string

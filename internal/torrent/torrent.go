@@ -44,7 +44,7 @@ type Config struct {
 	Seed bool
 	// NoUpload prevents sending data chunks to peers.
 	NoUpload bool
-	// ListenPort optionally pins the peer listen port; 0 uses the client default.
+	// ListenPort optionally pins the peer listen port; 0 uses an ephemeral port.
 	ListenPort int
 	// MetadataTimeout bounds waiting for magnet metadata. Zero uses
 	// DefaultMetadataTimeout.
@@ -156,9 +156,7 @@ func buildClientConfig(cfg Config) *gotorrent.ClientConfig {
 	clientCfg.DataDir = cfg.DataDir
 	clientCfg.Seed = cfg.Seed
 	clientCfg.NoUpload = cfg.NoUpload
-	if cfg.ListenPort != 0 {
-		clientCfg.ListenPort = cfg.ListenPort
-	}
+	clientCfg.ListenPort = cfg.ListenPort
 
 	// Do not silently open router ports, do not enable WebRTC/WebTorrent or
 	// arbitrary HTTP webseed downloads, and keep library logging quiet.
