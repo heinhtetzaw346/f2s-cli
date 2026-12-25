@@ -55,11 +55,7 @@ func TestRunUsageError(t *testing.T) {
 
 func TestRunUnimplementedModes(t *testing.T) {
 	for _, args := range [][]string{
-		{"-d", "magnet:x"},
-		{"--vlc", "magnet:x"},
-		{"--keep", "magnet:x"},
-		{"--seed", "magnet:x"},
-		{"--resolver", "https://example.com/resolve", "magnet:x"},
+		{"--resolver", "https://example.com/resolve", "/nonexistent/f2s-test.torrent"},
 		{"search", "title"},
 		{},
 	} {
@@ -69,6 +65,26 @@ func TestRunUnimplementedModes(t *testing.T) {
 		}
 		if !strings.Contains(stderr, "not implemented yet") {
 			t.Errorf("args %q: stderr = %q, want not-implemented message", args, stderr)
+		}
+	}
+}
+
+func TestRunDirectInvalidSource(t *testing.T) {
+	for _, args := range [][]string{
+		{"/nonexistent/f2s-test.torrent"},
+		{"-d", "/nonexistent/f2s-test.torrent"},
+		{"--vlc", "/nonexistent/f2s-test.torrent"},
+		{"--seed", "/nonexistent/f2s-test.torrent"},
+	} {
+		code, _, stderr := run(t, args...)
+		if code != ExitError {
+			t.Errorf("args %q: code = %d, want %d", args, code, ExitError)
+		}
+		if !strings.Contains(stderr, "not a magnet") {
+			t.Errorf("args %q: stderr = %q, want missing-source error", args, stderr)
+		}
+		if strings.Contains(stderr, "kept data") {
+			t.Errorf("args %q: unexpected kept-data message: %q", args, stderr)
 		}
 	}
 }

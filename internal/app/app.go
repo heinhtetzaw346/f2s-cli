@@ -15,6 +15,7 @@ import (
 	"f2s-cli/internal/httpstream"
 	"f2s-cli/internal/player"
 	"f2s-cli/internal/torrent"
+	"f2s-cli/internal/ui"
 )
 
 // Exit codes.
@@ -72,45 +73,79 @@ func runDirect(ctx context.Context, opts cli.Options, stderr io.Writer) error {
 		return notImplemented("--resolver", "stage 4")
 	}
 
-	switch {
-	case opts.DownloadOnly:
-		return notImplemented("download-only mode", "stage 2")
-	case opts.Keep:
-		return notImplemented("--keep", "stage 2")
-	case opts.Seed:
-		return notImplemented("--seed", "stage 2")
-	case opts.Player != cli.PlayerMPV:
-		return notImplemented("vlc/--player", "stage 2")
-	}
-
 	spoolDir, err := os.MkdirTemp("", "f2s-")
 	if err != nil {
 		return fmt.Errorf("create spool dir: %w", err)
 	}
-	defer os.RemoveAll(spoolDir)
+	keepData := opts.Keep || opts.DownloadOnly
+	opened := false
+	defer func() {
+		if keepData && opened {
+			fmt.Fprintf(stderr, "f2s: kept data in %s\n", spoolDir)
+			return
+		}
+		_ = os.RemoveAll(spoolDir)
+	}()
 
-	sess, err := torrent.Open(ctx, torrent.Config{DataDir: spoolDir}, opts.Source)
+	sess, err := torrent.Open(ctx, torrent.Config{
+		DataDir: spoolDir,
+		Seed:    opts.Seed,
+	}, opts.Source)
 	if err != nil {
 		return err
 	}
+	opened = true
 	defer sess.Close()
 
 	file := sess.File()
-	fmt.Fprintf(stderr, "f2s: streaming %s (%d bytes)\n", file.Path, file.Length)
+
+	if opts.DownloadOnly {
+		progress := ui.StartProgress(ctx, stderr, 0, sess.Stats)
+		err := sess.Download(ctx)
+		progress.Stop()
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(stderr, "f2s: downloaded %s\n", file.Path)
+		if opts.Seed {
+			return seed(ctx, stderr, sess)
+		}
+		return nil
+	}
+
+	fmt.Fprintf(stderr, "f2s: streaming %s (%s)\n", file.Path, ui.FormatBytes(file.Length))
 
 	srv, err := httpstream.Start(ctx, httpstream.Config{
-		Name: filepath.Base(file.Path),
-		Open: sess.OpenReader,
+		Name:  filepath.Base(file.Path),
+		Open:  sess.OpenReader,
+		Stats: func() any { return sess.Stats() },
 	})
 	if err != nil {
 		return err
 	}
-	defer srv.Close()
 
-	return player.Run(ctx, player.Options{
+	progress := ui.StartProgress(ctx, stderr, 0, sess.Stats)
+	err = player.Run(ctx, player.Options{
 		Player: opts.Player,
 		URL:    srv.URL,
 	})
+	progress.Stop()
+	_ = srv.Close()
+	if err != nil {
+		return err
+	}
+	if opts.Seed {
+		return seed(ctx, stderr, sess)
+	}
+	return nil
+}
+
+func seed(ctx context.Context, stderr io.Writer, sess *torrent.Session) error {
+	fmt.Fprintln(stderr, "f2s: seeding — press Ctrl-C to stop")
+	progress := ui.StartProgress(ctx, stderr, 0, sess.Stats)
+	defer progress.Stop()
+	<-ctx.Done()
+	return nil
 }
 
 func notImplemented(feature, stage string) error {
