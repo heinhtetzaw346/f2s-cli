@@ -57,6 +57,10 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, version s
 		fmt.Fprintf(stderr, "f2s: %s\n", ui.SanitizeText(err.Error()))
 		return ExitError
 	}
+	if opts.Seed && opts.NoUpload {
+		fmt.Fprintln(stderr, "f2s: --seed cannot be used with --no-upload")
+		return ExitUsage
+	}
 
 	if err := dispatch(ctx, opts, stdout, stderr); err != nil {
 		if errors.Is(err, context.Canceled) {
@@ -80,6 +84,9 @@ func applyConfig(opts *cli.Options) error {
 	}
 	if opts.Sources == "" {
 		opts.Sources = config.DefaultSources
+	}
+	if !opts.NoUploadSet {
+		opts.NoUpload = cfg.NoUpload
 	}
 	return nil
 }
@@ -222,6 +229,7 @@ func playSource(ctx context.Context, opts cli.Options, stderr io.Writer, source 
 	sess, err := torrent.Open(ctx, torrent.Config{
 		DataDir:          spoolDir,
 		Seed:             opts.Seed,
+		NoUpload:         opts.NoUpload,
 		AllowPrivateURLs: allowPrivateURLs,
 	}, source)
 	if err != nil {

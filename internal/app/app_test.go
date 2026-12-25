@@ -164,6 +164,45 @@ func TestApplyConfigSources(t *testing.T) {
 	}
 }
 
+func TestApplyConfigNoUpload(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	opts := cli.Options{}
+	if err := applyConfig(&opts); err != nil {
+		t.Fatalf("applyConfig default: %v", err)
+	}
+	if opts.NoUpload {
+		t.Error("default NoUpload = true, want false")
+	}
+
+	writeTestConfig(t, "no_upload = true\n")
+	opts = cli.Options{}
+	if err := applyConfig(&opts); err != nil {
+		t.Fatalf("applyConfig file: %v", err)
+	}
+	if !opts.NoUpload {
+		t.Error("config NoUpload = false, want true")
+	}
+
+	// Explicit --no-upload=false overrides config.
+	opts = cli.Options{NoUpload: false, NoUploadSet: true}
+	if err := applyConfig(&opts); err != nil {
+		t.Fatalf("applyConfig flag: %v", err)
+	}
+	if opts.NoUpload {
+		t.Error("flag NoUpload = true, want false")
+	}
+}
+
+func TestRunSeedNoUploadConflict(t *testing.T) {
+	code, _, stderr := run(t, "--seed", "--no-upload", "/nonexistent/f2s-test.torrent")
+	if code != ExitUsage {
+		t.Errorf("code = %d, want %d", code, ExitUsage)
+	}
+	if !strings.Contains(stderr, "cannot be used with --no-upload") {
+		t.Errorf("stderr = %q, want conflict message", stderr)
+	}
+}
+
 func TestRunConfigError(t *testing.T) {
 	writeTestConfig(t, "not a valid line\n")
 	code, _, stderr := run(t, "search", "matrix")
