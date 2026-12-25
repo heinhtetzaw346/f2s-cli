@@ -33,7 +33,7 @@ const (
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer, version string) int {
 	opts, err := cli.Parse(args)
 	if err != nil {
-		fmt.Fprintf(stderr, "f2s: %v\n", err)
+		fmt.Fprintf(stderr, "f2s: %s\n", ui.SanitizeText(err.Error()))
 		fmt.Fprintln(stderr, "Run 'f2s --help' for usage.")
 		return ExitUsage
 	}
@@ -54,7 +54,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, version s
 	}
 
 	if err := applyConfig(&opts); err != nil {
-		fmt.Fprintf(stderr, "f2s: %v\n", err)
+		fmt.Fprintf(stderr, "f2s: %s\n", ui.SanitizeText(err.Error()))
 		return ExitError
 	}
 
@@ -62,7 +62,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, version s
 		if errors.Is(err, context.Canceled) {
 			return ExitOK
 		}
-		fmt.Fprintf(stderr, "f2s: %v\n", err)
+		fmt.Fprintf(stderr, "f2s: %s\n", ui.SanitizeText(err.Error()))
 		return ExitError
 	}
 	return ExitOK
@@ -119,7 +119,7 @@ func searchAndPlay(ctx context.Context, opts cli.Options, stdout, stderr io.Writ
 
 	entries, sourceErrs := scraper.SearchAll(ctx, sources, query)
 	for _, e := range sourceErrs {
-		fmt.Fprintf(stderr, "f2s: warning: %v\n", e)
+		fmt.Fprintf(stderr, "f2s: warning: %s\n", ui.SanitizeText(e.Error()))
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -165,7 +165,7 @@ func searchAndPlay(ctx context.Context, opts cli.Options, stdout, stderr io.Writ
 		return fmt.Errorf("result %q has no magnet link or torrent URL", selected.Title)
 	}
 
-	fmt.Fprintf(stderr, "f2s: selected %s\n", selected.Title)
+	fmt.Fprintf(stderr, "f2s: selected %s\n", ui.SanitizeText(selected.Title))
 	return playSource(ctx, opts, stderr, source)
 }
 
@@ -200,7 +200,7 @@ func formatEntry(e scraper.Entry) string {
 	if e.Source != "" {
 		label = "[" + e.Source + "] " + label
 	}
-	return label
+	return ui.SanitizeText(label)
 }
 
 func playSource(ctx context.Context, opts cli.Options, stderr io.Writer, source string) error {
@@ -238,14 +238,14 @@ func playSource(ctx context.Context, opts cli.Options, stderr io.Writer, source 
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(stderr, "f2s: downloaded %s\n", file.Path)
+		fmt.Fprintf(stderr, "f2s: downloaded %s\n", ui.SanitizeText(file.Path))
 		if opts.Seed {
 			return seed(ctx, stderr, sess)
 		}
 		return nil
 	}
 
-	fmt.Fprintf(stderr, "f2s: streaming %s (%s)\n", file.Path, ui.FormatBytes(file.Length))
+	fmt.Fprintf(stderr, "f2s: streaming %s (%s)\n", ui.SanitizeText(file.Path), ui.FormatBytes(file.Length))
 
 	srv, err := httpstream.Start(ctx, httpstream.Config{
 		Name:  filepath.Base(file.Path),
