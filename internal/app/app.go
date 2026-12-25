@@ -10,10 +10,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"f2s-cli/internal/cli"
 	"f2s-cli/internal/httpstream"
 	"f2s-cli/internal/player"
+	"f2s-cli/internal/scraper"
 	"f2s-cli/internal/torrent"
 	"f2s-cli/internal/ui"
 )
@@ -54,25 +56,100 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, version s
 	return ExitOK
 }
 
-// dispatch routes parsed options to the stage that implements each mode.
+// dispatch routes parsed options to the matching flow.
 func dispatch(ctx context.Context, opts cli.Options, stdout, stderr io.Writer) error {
+	if opts.Resolver != "" {
+		return notImplemented("--resolver", "stage 4")
+	}
+
 	switch opts.Mode {
 	case cli.ModeDirect:
-		return runDirect(ctx, opts, stderr)
+		return playSource(ctx, opts, stderr, opts.Source)
 	case cli.ModeSearch:
-		return notImplemented("search", "stage 3")
+		return searchAndPlay(ctx, opts, stdout, stderr, opts.Query)
 	case cli.ModeInteractive:
-		return notImplemented("interactive mode", "stage 3")
+		return runInteractive(ctx, opts, stdout, stderr)
 	default:
 		return fmt.Errorf("unhandled mode %d", opts.Mode)
 	}
 }
 
-func runDirect(ctx context.Context, opts cli.Options, stderr io.Writer) error {
-	if opts.Resolver != "" {
-		return notImplemented("--resolver", "stage 4")
+func runInteractive(ctx context.Context, opts cli.Options, stdout, stderr io.Writer) error {
+	query, err := ui.PromptLine(os.Stdin, stderr, "Search: ")
+	if err != nil {
+		return err
+	}
+	return searchAndPlay(ctx, opts, stdout, stderr, query)
+}
+
+func searchAndPlay(ctx context.Context, opts cli.Options, stdout, stderr io.Writer, query string) error {
+	entries, err := scraper.NewNyaa().Search(ctx, query)
+	if err != nil {
+		return err
+	}
+	if len(entries) == 0 {
+		return fmt.Errorf("no results for %q", query)
 	}
 
+	entries = scraper.Filter(entries, scraper.FilterOptions{
+		Quality: opts.Quality,
+		Season:  opts.Season,
+		Episode: opts.Episode,
+	})
+	if len(entries) == 0 {
+		return fmt.Errorf("no results for %q match the current filters", query)
+	}
+
+	labels := make([]string, len(entries))
+	for i, e := range entries {
+		labels[i] = formatEntry(e)
+	}
+
+	picker := ui.Picker{In: os.Stdin, Out: stdout, Err: stderr}
+	idx, err := picker.Pick(ctx, labels)
+	if err != nil {
+		if errors.Is(err, ui.ErrSelectionCanceled) {
+			return nil
+		}
+		return err
+	}
+
+	selected := entries[idx]
+	source := selected.Magnet
+	if source == "" {
+		source = selected.TorrentURL
+	}
+	if source == "" {
+		return fmt.Errorf("result %q has no magnet link or torrent URL", selected.Title)
+	}
+
+	fmt.Fprintf(stderr, "f2s: selected %s\n", selected.Title)
+	return playSource(ctx, opts, stderr, source)
+}
+
+func formatEntry(e scraper.Entry) string {
+	var tags []string
+	if e.Quality != "" {
+		tags = append(tags, e.Quality)
+	}
+	if e.Episode > 0 {
+		if e.Season > 1 {
+			tags = append(tags, fmt.Sprintf("S%02dE%02d", e.Season, e.Episode))
+		} else {
+			tags = append(tags, fmt.Sprintf("E%02d", e.Episode))
+		}
+	}
+	tags = append(tags, fmt.Sprintf("seeders %d", e.Seeders))
+	if e.Size != "" {
+		tags = append(tags, e.Size)
+	}
+	if e.Trusted {
+		tags = append(tags, "trusted")
+	}
+	return fmt.Sprintf("%s  [%s]", e.Title, strings.Join(tags, " | "))
+}
+
+func playSource(ctx context.Context, opts cli.Options, stderr io.Writer, source string) error {
 	spoolDir, err := os.MkdirTemp("", "f2s-")
 	if err != nil {
 		return fmt.Errorf("create spool dir: %w", err)
@@ -90,7 +167,7 @@ func runDirect(ctx context.Context, opts cli.Options, stderr io.Writer) error {
 	sess, err := torrent.Open(ctx, torrent.Config{
 		DataDir: spoolDir,
 		Seed:    opts.Seed,
-	}, opts.Source)
+	}, source)
 	if err != nil {
 		return err
 	}

@@ -5,6 +5,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"f2s-cli/internal/scraper"
 )
 
 func run(t *testing.T, args ...string) (code int, stdout, stderr string) {
@@ -53,18 +55,37 @@ func TestRunUsageError(t *testing.T) {
 	}
 }
 
-func TestRunUnimplementedModes(t *testing.T) {
-	for _, args := range [][]string{
-		{"--resolver", "https://example.com/resolve", "/nonexistent/f2s-test.torrent"},
-		{"search", "title"},
-		{},
+func TestRunResolverUnimplemented(t *testing.T) {
+	code, _, stderr := run(t, "--resolver", "https://example.com/resolve", "/nonexistent/f2s-test.torrent")
+	if code != ExitError {
+		t.Errorf("code = %d, want %d", code, ExitError)
+	}
+	if !strings.Contains(stderr, "not implemented yet") {
+		t.Errorf("stderr = %q, want not-implemented message", stderr)
+	}
+}
+
+func TestFormatEntry(t *testing.T) {
+	e := scraper.Entry{
+		Title:   "[Group] Show S02E05 [1080p]",
+		Quality: "1080p",
+		Season:  2,
+		Episode: 5,
+		Seeders: 42,
+		Size:    "1.2 GiB",
+		Trusted: true,
+	}
+	got := formatEntry(e)
+	for _, want := range []string{
+		"[Group] Show S02E05 [1080p]",
+		"1080p",
+		"S02E05",
+		"seeders 42",
+		"1.2 GiB",
+		"trusted",
 	} {
-		code, _, stderr := run(t, args...)
-		if code != ExitError {
-			t.Errorf("args %q: code = %d, want %d", args, code, ExitError)
-		}
-		if !strings.Contains(stderr, "not implemented yet") {
-			t.Errorf("args %q: stderr = %q, want not-implemented message", args, stderr)
+		if !strings.Contains(got, want) {
+			t.Errorf("formatEntry() = %q, missing %q", got, want)
 		}
 	}
 }
