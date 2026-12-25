@@ -92,7 +92,7 @@ func dispatch(ctx context.Context, opts cli.Options, stdout, stderr io.Writer) e
 
 	switch opts.Mode {
 	case cli.ModeDirect:
-		return playSource(ctx, opts, stderr, opts.Source)
+		return playSource(ctx, opts, stderr, opts.Source, true)
 	case cli.ModeSearch:
 		return searchAndPlay(ctx, opts, stdout, stderr, opts.Query)
 	case cli.ModeInteractive:
@@ -166,7 +166,7 @@ func searchAndPlay(ctx context.Context, opts cli.Options, stdout, stderr io.Writ
 	}
 
 	fmt.Fprintf(stderr, "f2s: selected %s\n", ui.SanitizeText(selected.Title))
-	return playSource(ctx, opts, stderr, source)
+	return playSource(ctx, opts, stderr, source, false)
 }
 
 func sourceList(sources []scraper.Source) string {
@@ -203,7 +203,7 @@ func formatEntry(e scraper.Entry) string {
 	return ui.SanitizeText(label)
 }
 
-func playSource(ctx context.Context, opts cli.Options, stderr io.Writer, source string) error {
+func playSource(ctx context.Context, opts cli.Options, stderr io.Writer, source string, allowPrivateURLs bool) error {
 	spoolDir, err := os.MkdirTemp("", "f2s-")
 	if err != nil {
 		return fmt.Errorf("create spool dir: %w", err)
@@ -220,8 +220,9 @@ func playSource(ctx context.Context, opts cli.Options, stderr io.Writer, source 
 
 	fmt.Fprintln(stderr, "f2s: resolving torrent metadata...")
 	sess, err := torrent.Open(ctx, torrent.Config{
-		DataDir: spoolDir,
-		Seed:    opts.Seed,
+		DataDir:          spoolDir,
+		Seed:             opts.Seed,
+		AllowPrivateURLs: allowPrivateURLs,
 	}, source)
 	if err != nil {
 		return err
