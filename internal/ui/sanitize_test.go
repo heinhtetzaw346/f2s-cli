@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"f2s-cli/internal/torrent"
+	"github.com/heinhtetzaw346/f2s-cli/internal/torrent"
 )
 
 func TestSanitizeText(t *testing.T) {

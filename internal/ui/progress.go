@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"f2s-cli/internal/torrent"
+	"github.com/heinhtetzaw346/f2s-cli/internal/torrent"
 )
 
 const defaultProgressInterval = 500 * time.Millisecond

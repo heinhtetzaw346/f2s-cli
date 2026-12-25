@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"f2s-cli/internal/cli"
-	"f2s-cli/internal/scraper"
+	"github.com/heinhtetzaw346/f2s-cli/internal/cli"
+	"github.com/heinhtetzaw346/f2s-cli/internal/scraper"
 )
 
 func TestMain(m *testing.M) {

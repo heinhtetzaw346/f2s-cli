@@ -12,13 +12,13 @@ import (
 	"path/filepath"
 	"strings"
 
-	"f2s-cli/internal/cli"
-	"f2s-cli/internal/config"
-	"f2s-cli/internal/httpstream"
-	"f2s-cli/internal/player"
-	"f2s-cli/internal/scraper"
-	"f2s-cli/internal/torrent"
-	"f2s-cli/internal/ui"
+	"github.com/heinhtetzaw346/f2s-cli/internal/cli"
+	"github.com/heinhtetzaw346/f2s-cli/internal/config"
+	"github.com/heinhtetzaw346/f2s-cli/internal/httpstream"
+	"github.com/heinhtetzaw346/f2s-cli/internal/player"
+	"github.com/heinhtetzaw346/f2s-cli/internal/scraper"
+	"github.com/heinhtetzaw346/f2s-cli/internal/torrent"
+	"github.com/heinhtetzaw346/f2s-cli/internal/ui"
 )
 
 // Exit codes.

@@ -6,7 +6,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"f2s-cli/internal/app"
+	"github.com/heinhtetzaw346/f2s-cli/internal/app"
 )
 
 // version is overridden at build time with -ldflags "-X main.version=...".

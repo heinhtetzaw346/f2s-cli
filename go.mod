@@ -1,4 +1,4 @@
-module f2s-cli
+module github.com/heinhtetzaw346/f2s-cli
 
 go 1.26.12
 
