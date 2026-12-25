@@ -65,6 +65,7 @@ func TestBuildClientConfig(t *testing.T) {
 	cfg := buildClientConfig(Config{
 		DataDir:    "/tmp/spool",
 		Seed:       true,
+		NoUpload:   true,
 		ListenPort: 12345,
 	})
 	if cfg.DataDir != "/tmp/spool" {
@@ -72,6 +73,9 @@ func TestBuildClientConfig(t *testing.T) {
 	}
 	if !cfg.Seed {
 		t.Error("Seed = false, want true")
+	}
+	if !cfg.NoUpload {
+		t.Error("NoUpload = false, want true")
 	}
 	if cfg.ListenPort != 12345 {
 		t.Errorf("ListenPort = %d, want 12345", cfg.ListenPort)

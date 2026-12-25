@@ -42,6 +42,8 @@ type Config struct {
 	DataDir string
 	// Seed keeps announce/upload enabled for the lifetime of the session.
 	Seed bool
+	// NoUpload prevents sending data chunks to peers.
+	NoUpload bool
 	// ListenPort optionally pins the peer listen port; 0 uses the client default.
 	ListenPort int
 	// MetadataTimeout bounds waiting for magnet metadata. Zero uses
@@ -150,6 +152,7 @@ func buildClientConfig(cfg Config) *gotorrent.ClientConfig {
 	clientCfg := gotorrent.NewDefaultClientConfig()
 	clientCfg.DataDir = cfg.DataDir
 	clientCfg.Seed = cfg.Seed
+	clientCfg.NoUpload = cfg.NoUpload
 	if cfg.ListenPort != 0 {
 		clientCfg.ListenPort = cfg.ListenPort
 	}
