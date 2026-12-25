@@ -37,6 +37,8 @@ type Options struct {
 	Episode      int // 0 means unset
 	Keep         bool
 	Seed         bool
+	Sources      string
+	ListSources  bool
 	Resolver     string
 	Help         bool
 	Version      bool
@@ -162,6 +164,21 @@ func Parse(args []string) (Options, error) {
 				return opts, err
 			}
 			opts.Episode = n
+		case "--source":
+			v, err := needValue()
+			if err != nil {
+				return opts, err
+			}
+			if strings.TrimSpace(v) == "" {
+				return opts, fmt.Errorf("flag %s needs a non-empty value", name)
+			}
+			opts.Sources = v
+		case "--list-sources":
+			v, err := boolValue()
+			if err != nil {
+				return opts, err
+			}
+			opts.ListSources = v
 		case "--resolver":
 			v, err := needValue()
 			if err != nil {
@@ -173,7 +190,7 @@ func Parse(args []string) (Options, error) {
 		}
 	}
 
-	if opts.Help || opts.Version {
+	if opts.Help || opts.Version || opts.ListSources {
 		return opts, nil
 	}
 
