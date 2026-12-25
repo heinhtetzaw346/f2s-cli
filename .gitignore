@@ -1,5 +1,7 @@
 # Build artifacts
 /f2s
+/f2s.exe
+/dist/
 /bin/
 *.test
 *.out
