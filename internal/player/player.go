@@ -41,12 +41,13 @@ func Run(ctx context.Context, opts Options) error {
 		return err
 	}
 
-	path, err := exec.LookPath(name)
-	if err != nil {
+	if _, err := exec.LookPath(name); err != nil {
 		return fmt.Errorf("%s not found in PATH: %w", name, err)
 	}
 
-	cmd := exec.CommandContext(ctx, path, args...)
+	// #nosec G204 -- name is whitelisted by Args and args are fixed flags plus
+	// a locally generated loopback URL.
+	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
