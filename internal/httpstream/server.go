@@ -4,6 +4,8 @@ package httpstream
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -53,12 +55,18 @@ func Start(ctx context.Context, cfg Config) (*Server, error) {
 		return nil, errors.New("httpstream: Config.Open is required")
 	}
 
+	token, err := newToken()
+	if err != nil {
+		return nil, fmt.Errorf("httpstream: generate token: %w", err)
+	}
+	prefix := "/" + token
+
 	mux := http.NewServeMux()
-	mux.HandleFunc("/stream", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc(prefix+"/stream", func(w http.ResponseWriter, r *http.Request) {
 		serveStream(w, r, cfg)
 	})
 	if cfg.Stats != nil {
-		mux.HandleFunc("/stats", serveStats(cfg.Stats))
+		mux.HandleFunc(prefix+"/stats", serveStats(cfg.Stats))
 	}
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -69,8 +77,9 @@ func Start(ctx context.Context, cfg Config) (*Server, error) {
 	srv := &http.Server{
 		Handler:           mux,
 		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
-	baseURL := "http://" + ln.Addr().String()
+	baseURL := "http://" + ln.Addr().String() + prefix
 	s := &Server{
 		URL:  baseURL + "/stream",
 		srv:  srv,
@@ -93,6 +102,14 @@ func Start(ctx context.Context, cfg Config) (*Server, error) {
 	}()
 
 	return s, nil
+}
+
+func newToken() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b[:]), nil
 }
 
 // Close shuts down the server and waits briefly for active handlers.

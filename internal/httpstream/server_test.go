@@ -125,6 +125,36 @@ func TestServeStats(t *testing.T) {
 	}
 }
 
+func TestStreamRequiresToken(t *testing.T) {
+	srv, err := Start(context.Background(), Config{
+		Name: "video.mp4",
+		Open: func(context.Context) (io.ReadSeekCloser, error) {
+			return memReader{bytes.NewReader([]byte("data"))}, nil
+		},
+		Stats: func() any { return map[string]any{"ok": true} },
+	})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer srv.Close()
+
+	parsed, err := http.NewRequest(http.MethodGet, srv.URL, nil)
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	origin := "http://" + parsed.URL.Host
+	for _, path := range []string{"/stream", "/stats"} {
+		resp, err := http.Get(origin + path)
+		if err != nil {
+			t.Fatalf("Get %s: %v", path, err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusNotFound {
+			t.Errorf("unauthenticated %s status = %d, want 404", path, resp.StatusCode)
+		}
+	}
+}
+
 func TestServeStreamMethodNotAllowed(t *testing.T) {
 	srv, err := Start(context.Background(), Config{
 		Name: "video.mp4",
